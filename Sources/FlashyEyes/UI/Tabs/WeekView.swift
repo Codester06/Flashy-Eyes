@@ -6,6 +6,7 @@ public struct WeekView: View {
     public var dailyTotals: [DailyStackedSummary]
     public var topApps: [AppUsageSummary]
     public var weekOverWeekChange: Double
+    public var weeklyGrowth: WeeklyGrowthComparison
 
     @State private var hoveredDay: DailyStackedSummary? = nil
     @State private var hoveredHour: Int? = nil
@@ -15,12 +16,14 @@ public struct WeekView: View {
         hourlyVelocity: [HourlyVelocityPoint] = [],
         dailyTotals: [DailyStackedSummary],
         topApps: [AppUsageSummary],
-        weekOverWeekChange: Double
+        weekOverWeekChange: Double,
+        weeklyGrowth: WeeklyGrowthComparison = WeeklyGrowthComparison()
     ) {
         self.hourlyVelocity = hourlyVelocity
         self.dailyTotals = dailyTotals
         self.topApps = topApps
         self.weekOverWeekChange = weekOverWeekChange
+        self.weeklyGrowth = weeklyGrowth
     }
 
     public var body: some View {
@@ -70,9 +73,17 @@ public struct WeekView: View {
                 stackedChartCard
             }
 
-            // Section 3: Week-over-Week Delta
+            // Section 3: Past Week vs Current Week Growth Comparison
             VStack(alignment: .leading, spacing: 10) {
-                weekComparisonCard
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Week-over-Week Growth")
+                        .font(.system(size: 15, weight: .bold))
+                    Text("Comparison between prior week and current week performance")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+
+                WeeklyGrowthComparisonChart(comparison: weeklyGrowth, isCompact: true)
             }
 
             // Section 4: Top Apps Card

@@ -23,6 +23,7 @@ public struct ContentView: View {
     @ObservedObject var tracker = ActivityTracker.shared
 
     @State private var selectedTab: MainTab = .today
+    @Namespace private var tabNamespace
     @State private var todaySummaries: [CategorySummary] = []
     @State private var todayFocusScore: Double = 100
     @State private var currentStreak: Int = 0
@@ -31,6 +32,7 @@ public struct ContentView: View {
     @State private var weekDailyTotals: [DailyStackedSummary] = []
     @State private var weekTopApps: [AppUsageSummary] = []
     @State private var weekOverWeekChange: Double = 0
+    @State private var weeklyGrowth: WeeklyGrowthComparison = WeeklyGrowthComparison()
 
     @State private var heatmapCells: [HeatmapCell] = []
     @State private var trendPoints: [TrendPoint] = []
@@ -84,7 +86,8 @@ public struct ContentView: View {
                                 hourlyVelocity: hourlyVelocity,
                                 dailyTotals: weekDailyTotals,
                                 topApps: weekTopApps,
-                                weekOverWeekChange: weekOverWeekChange
+                                weekOverWeekChange: weekOverWeekChange,
+                                weeklyGrowth: weeklyGrowth
                             )
                         case .insights:
                             InsightsView(
@@ -106,6 +109,12 @@ public struct ContentView: View {
         .frame(width: 380, height: 540)
         .preferredColorScheme(configManager.config.appearanceMode.colorScheme)
         .onAppear {
+            refreshData()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .dailyMetricsDidReset)) { _ in
+            refreshData()
+        }
+        .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
             refreshData()
         }
     }
@@ -265,38 +274,41 @@ public struct ContentView: View {
     private var segmentedNavBar: some View {
         HStack(spacing: 2) {
             ForEach(MainTab.allCases) { tab in
+                let isSelected = selectedTab == tab
                 Button(action: {
-                    withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
+                    withAnimation(AdaptiveSyncEngine.shared.snappySpring) {
                         selectedTab = tab
                         refreshData()
                     }
                 }) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 5) {
                         Image(systemName: tab.icon)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 11, weight: isSelected ? .bold : .semibold))
                         Text(tab.rawValue)
-                            .font(.system(size: 12, weight: selectedTab == tab ? .bold : .medium))
+                            .font(.system(size: 11.5, weight: isSelected ? .bold : .medium))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(selectedTab == tab ? Color.white.opacity(0.16) : Color.clear)
+                        ZStack {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(Color.primary.opacity(0.12))
+                                    .matchedGeometryEffect(id: "activeTabIndicator", in: tabNamespace)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+                                    )
+                            }
+                        }
                     )
-                    .foregroundColor(selectedTab == tab ? .primary : .secondary)
+                    .foregroundColor(isSelected ? .primary : .secondary)
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.4))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .liquidGlassCard(cornerRadius: 10, elevation: 0.4)
     }
 
     private func formatDuration(_ mins: Double) -> String {
@@ -321,6 +333,7 @@ public struct ContentView: View {
         weekDailyTotals = FocusScoreCalculator.computeWeekStackedTotals()
         weekTopApps = FocusScoreCalculator.computeTopApps(days: 7)
         weekOverWeekChange = FocusScoreCalculator.computeWeekOverWeekChange()
+        weeklyGrowth = FocusScoreCalculator.computeWeeklyGrowthComparison()
 
         heatmapCells = FocusScoreCalculator.computeHeatmap(days: 7)
         trendPoints = FocusScoreCalculator.compute30DayTrend()
@@ -463,14 +476,7 @@ private struct LiveTrackingStripView: View {
                 .padding(.bottom, 4)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.5))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
-        )
+        .liquidGlassCard(cornerRadius: 12, accentColor: tracker.currentCategory.color, elevation: 0.6)
     }
 }
 
@@ -491,7 +497,7 @@ private struct GoalWarningSection: View {
                 Spacer()
 
                 Button(action: {
-                    withAnimation(.easeIn(duration: 0.2)) {
+                    withAnimation(AdaptiveSyncEngine.shared.snappySpring) {
                         tracker.dismissGoalWarning()
                     }
                 }) {
@@ -503,18 +509,7 @@ private struct GoalWarningSection: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(warning.category.color.opacity(0.14))
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(warning.category.color.opacity(0.25), lineWidth: 1)
-            )
+            .liquidGlassCard(cornerRadius: 10, accentColor: warning.category.color, elevation: 0.8)
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }

@@ -78,6 +78,14 @@ public class FocusSessionManager: ObservableObject {
                 self?.handleSessionFinished()
             }
             .store(in: &cancellables)
+
+        // Observe 12:00 AM midnight reset notification
+        NotificationCenter.default.publisher(for: .dailyMetricsDidReset)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.refreshStats()
+            }
+            .store(in: &cancellables)
     }
 
     private func saveTasks() {

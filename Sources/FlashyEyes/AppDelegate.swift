@@ -20,11 +20,7 @@ public class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.togglePopover(nil)
         }
 
-        if CommandLine.arguments.contains("--dsa") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                WindowManager.shared.showDashboard(section: .dsa)
-            }
-        } else if CommandLine.arguments.contains("--dashboard") {
+        if CommandLine.arguments.contains("--dashboard") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 WindowManager.shared.showDashboard(section: .overview)
             }

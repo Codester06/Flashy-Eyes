@@ -5,7 +5,6 @@ import ServiceManagement
 
 public struct DesktopSettingsView: View {
     @ObservedObject var configManager: ConfigManager
-    @ObservedObject var dsaManager = DSAManager.shared
 
     @State private var newAppName: String = ""
     @State private var newAppCategory: AppCategory = .productive
@@ -13,9 +12,6 @@ public struct DesktopSettingsView: View {
     @State private var exportStatusMessage: String? = nil
     @State private var isExporting: Bool = false
     @State private var activeTab: SettingsTab = .general
-
-    @State private var leetcodeSettingsInput: String = ""
-    @State private var isSettingsConnecting: Bool = false
 
     @Namespace private var settingsTabNamespace
 
@@ -391,159 +387,6 @@ public struct DesktopSettingsView: View {
             .padding(18)
             .macCard(cornerRadius: 16, tint: Color.blue)
 
-            // Card: LeetCode Account & Automatic Sync
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Label("LeetCode DSA Sync Integration", systemImage: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 15, weight: .bold))
-                    Spacer()
-                    if !dsaManager.leetcodeUsername.isEmpty {
-                        HStack(spacing: 4) {
-                            Circle().fill(Color.green).frame(width: 6, height: 6)
-                            Text("Connected")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.green)
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.green.opacity(0.12)))
-                    }
-                }
-
-                VStack(spacing: 12) {
-                    if dsaManager.leetcodeUsername.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Connect your public LeetCode profile to automatically import accepted submissions, track streaks, and analyze difficulty distributions.")
-                                .font(.system(size: 12))
-                                .foregroundColor(.secondary)
-
-                            HStack(spacing: 8) {
-                                HStack(spacing: 4) {
-                                    Text("@")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundColor(.secondary)
-                                    TextField("LeetCode username", text: $leetcodeSettingsInput)
-                                        .textFieldStyle(.plain)
-                                        .font(.system(size: 12))
-                                }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.06)))
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-
-                                Button(action: {
-                                    guard !leetcodeSettingsInput.isEmpty else { return }
-                                    isSettingsConnecting = true
-                                    Task {
-                                        _ = await dsaManager.connectLeetCode(username: leetcodeSettingsInput)
-                                        await MainActor.run {
-                                            isSettingsConnecting = false
-                                        }
-                                    }
-                                }) {
-                                    HStack(spacing: 5) {
-                                        if isSettingsConnecting {
-                                            ProgressView().controlSize(.small)
-                                        } else {
-                                            Image(systemName: "link").font(.system(size: 11, weight: .bold))
-                                        }
-                                        Text(isSettingsConnecting ? "Connecting..." : "Connect")
-                                            .font(.system(size: 12, weight: .semibold))
-                                    }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 7)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange))
-                                    .foregroundColor(.white)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(isSettingsConnecting || leetcodeSettingsInput.isEmpty)
-                            }
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.03)))
-                    } else {
-                        // Connected State
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text("@\(dsaManager.leetcodeUsername)")
-                                        .font(.system(size: 14, weight: .bold, design: .rounded))
-
-                                    if let stats = dsaManager.leetcodeStats {
-                                        Text("• \(stats.totalSolved) Solved")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-
-                                if let date = dsaManager.lastSyncedAt {
-                                    Text("Last synced: \(date.formatted(date: .abbreviated, time: .shortened))")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-
-                            Spacer()
-
-                            HStack(spacing: 8) {
-                                Button(action: {
-                                    Task {
-                                        _ = await dsaManager.syncLeetCodeNow()
-                                    }
-                                }) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "arrow.triangle.2.circlepath")
-                                            .font(.system(size: 11, weight: .bold))
-                                            .rotationEffect(.degrees(dsaManager.isSyncingLeetCode ? 360 : 0))
-                                        Text(dsaManager.isSyncingLeetCode ? "Syncing..." : "Sync Now")
-                                            .font(.system(size: 11, weight: .semibold))
-                                    }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.16)))
-                                    .foregroundColor(.orange)
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(dsaManager.isSyncingLeetCode)
-
-                                Button(action: {
-                                    withAnimation {
-                                        dsaManager.disconnectLeetCode()
-                                    }
-                                }) {
-                                    Text("Disconnect")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundColor(.red)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.08)))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.03)))
-
-                        // Auto-Sync Toggle
-                        Toggle(isOn: Binding(
-                            get: { dsaManager.autoSyncEnabled },
-                            set: { _ in dsaManager.toggleAutoSync() }
-                        )) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Periodic Background Auto-Sync")
-                                    .font(.system(size: 13, weight: .semibold))
-                                Text("Automatically imports new LeetCode solutions every 15 minutes while Flashy Eyes is running.")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.03)))
-                    }
-                }
-            }
-            .padding(18)
-            .macCard(cornerRadius: 16, tint: Color.orange)
         }
     }
 

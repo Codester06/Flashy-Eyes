@@ -201,26 +201,44 @@ public struct FlowSessionBlock: Identifiable {
     public let appName: String
     public let category: AppCategory
     public let startTime: Date
+    public let endTime: Date
     public let durationMinutes: Double
     public let formattedTime: String
+    public let timeRangeString: String
     public let formattedDuration: String
 
-    public init(id: String, appName: String, category: AppCategory, startTime: Date, durationMinutes: Double) {
+    public init(id: String, appName: String, category: AppCategory, startTime: Date, durationMinutes: Double, isActive: Bool = false) {
         self.id = id
         self.appName = appName
         self.category = category
         self.startTime = startTime
-        self.durationMinutes = max(0.5, durationMinutes)
+        self.durationMinutes = max(0.1, durationMinutes)
+
+        let calculatedEnd = startTime.addingTimeInterval(durationMinutes * 60.0)
+        self.endTime = calculatedEnd
 
         let formatter = DateFormatter()
         formatter.dateFormat = "h:mm a"
-        self.formattedTime = formatter.string(from: startTime)
+        let startStr = formatter.string(from: startTime)
+        self.formattedTime = startStr
 
-        let mins = Int(durationMinutes)
-        if mins >= 60 {
-            self.formattedDuration = "\(mins / 60)h \(mins % 60)m"
+        if isActive || id == "current_active_segment" {
+            self.timeRangeString = "\(startStr) – Now"
         } else {
-            self.formattedDuration = "\(max(1, mins))m"
+            let endStr = formatter.string(from: calculatedEnd)
+            self.timeRangeString = "\(startStr) – \(endStr)"
+        }
+
+        let totalSeconds = Int(durationMinutes * 60.0)
+        if totalSeconds < 60 {
+            self.formattedDuration = "\(max(1, totalSeconds))s"
+        } else {
+            let mins = totalSeconds / 60
+            if mins >= 60 {
+                self.formattedDuration = "\(mins / 60)h \(mins % 60)m"
+            } else {
+                self.formattedDuration = "\(mins)m"
+            }
         }
     }
 }
@@ -284,5 +302,44 @@ public struct AdvancedInsightsData {
     public var distractionResistancePct: Int
     public var topFocusDay: String
     public var mostDistractingApp: String
+}
+
+// MARK: - Past Week vs Current Week Growth Comparison
+public struct WeeklyGrowthDayPoint: Identifiable {
+    public var id: String { dayLabel }
+    public let dayLabel: String // e.g. "Mon", "Tue"
+    public let currentMinutes: Double
+    public let pastMinutes: Double
+    public let cumulativeCurrentMinutes: Double
+    public let cumulativePastMinutes: Double
+    public let growthMinutes: Double // current - past
+}
+
+public struct WeeklyGrowthComparison {
+    public var currentWeekTotalMinutes: Double
+    public var pastWeekTotalMinutes: Double
+    public var growthPercentage: Double // e.g. +14.5%
+    public var isGrowthPositive: Bool
+    public var dayPoints: [WeeklyGrowthDayPoint]
+    public var bestGrowthDay: String // e.g. "Tue"
+    public var netGrowthMinutes: Double
+
+    public init(
+        currentWeekTotalMinutes: Double = 0,
+        pastWeekTotalMinutes: Double = 0,
+        growthPercentage: Double = 0,
+        isGrowthPositive: Bool = true,
+        dayPoints: [WeeklyGrowthDayPoint] = [],
+        bestGrowthDay: String = "None",
+        netGrowthMinutes: Double = 0
+    ) {
+        self.currentWeekTotalMinutes = currentWeekTotalMinutes
+        self.pastWeekTotalMinutes = pastWeekTotalMinutes
+        self.growthPercentage = growthPercentage
+        self.isGrowthPositive = isGrowthPositive
+        self.dayPoints = dayPoints
+        self.bestGrowthDay = bestGrowthDay
+        self.netGrowthMinutes = netGrowthMinutes
+    }
 }
 

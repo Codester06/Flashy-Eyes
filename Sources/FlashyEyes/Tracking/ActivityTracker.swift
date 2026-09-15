@@ -3,6 +3,10 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
+extension Notification.Name {
+    public static let dailyMetricsDidReset = Notification.Name("FlashyEyesDailyMetricsReset")
+}
+
 public class ActivityTracker: ObservableObject {
     public static let shared = ActivityTracker()
 
@@ -22,7 +26,7 @@ public class ActivityTracker: ObservableObject {
     private var lastActivityCheck: Date = Date()
     private var timer: Timer?
     private var warnedCategoriesToday: Set<String> = []
-    private var lastCheckedDay: String = ""
+    private var lastCheckedDay: String = CSVLogger.dateFormatter.string(from: Date())
     private var tickCounter: Int = 0
     private var dailyMinutesByCategory: [AppCategory: Double] = [
         .productive: 0,
@@ -65,6 +69,63 @@ public class ActivityTracker: ObservableObject {
             name: NSWorkspace.didActivateApplicationNotification,
             object: nil
         )
+
+        // Listen for system calendar day rollover (12:00 AM midnight)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleCalendarDayChange),
+            name: .NSCalendarDayChanged,
+            object: nil
+        )
+
+        // Listen for system wake from sleep to catch day transitions while sleeping
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(handleSystemWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+    }
+
+    @objc private func handleCalendarDayChange() {
+        handleMidnightRollover(now: Date())
+    }
+
+    @objc private func handleSystemWake() {
+        let now = Date()
+        let todayStr = CSVLogger.dateFormatter.string(from: now)
+        if todayStr != lastCheckedDay {
+            handleMidnightRollover(now: now)
+        }
+    }
+
+    /// Resets all today-specific metrics when crossing 12:00 AM midnight.
+    public func handleMidnightRollover(now: Date = Date()) {
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: now)
+
+        // 1. Flush any active segment up to the midnight boundary
+        if !isIdle && segmentStartTime < startOfToday {
+            flushCurrentSegment(endDate: startOfToday)
+            segmentStartTime = startOfToday
+        } else if !isIdle {
+            flushCurrentSegment(endDate: now)
+            segmentStartTime = now
+        }
+
+        // 2. Reset daily metrics to zero for the fresh day
+        warnedCategoriesToday.removeAll()
+        activeGoalWarning = nil
+        lastCheckedDay = CSVLogger.dateFormatter.string(from: now)
+        appSessionSeconds.removeAll()
+        currentSegmentElapsed = 0
+        dailyMinutesByCategory = [.productive: 0, .neutral: 0, .distracting: 0]
+        isAccumulatorInitialized = true
+
+        // 3. Notify all listeners (UI tabs, dashboards, FocusSessionManager)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .dailyMetricsDidReset, object: nil)
+        }
     }
 
     @objc private func handleAppActivation(_ notification: Notification) {
@@ -103,14 +164,10 @@ public class ActivityTracker: ObservableObject {
         let idleSec = getSystemIdleTime()
         let idleLimit = ConfigManager.shared.config.idleThresholdSeconds
 
-        // Reset warned goals + per-app timers at midnight
+        // Reset warned goals + per-app timers at midnight (12:00 AM)
         let todayStr = CSVLogger.dateFormatter.string(from: now)
         if todayStr != lastCheckedDay {
-            warnedCategoriesToday.removeAll()
-            activeGoalWarning = nil
-            lastCheckedDay = todayStr
-            appSessionSeconds.removeAll()   // new day → reset all per-app timers
-            dailyMinutesByCategory = [.productive: 0, .neutral: 0, .distracting: 0]
+            handleMidnightRollover(now: now)
         }
 
         if idleSec >= idleLimit {

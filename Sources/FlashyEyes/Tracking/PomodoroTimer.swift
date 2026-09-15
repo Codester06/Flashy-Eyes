@@ -208,6 +208,12 @@ public class PomodoroTimer: ObservableObject {
                     durationSeconds: elapsed
                 )
                 CSVLogger.shared.log(event: event)
+                TimerHistoryManager.shared.logSession(
+                    mode: mode.rawValue,
+                    phase: sessionPhase.title,
+                    durationMinutes: elapsed / 60.0,
+                    isCompleted: false
+                )
             }
         }
 
@@ -231,6 +237,12 @@ public class PomodoroTimer: ObservableObject {
                 durationSeconds: totalSessionDuration
             )
             CSVLogger.shared.log(event: event)
+            TimerHistoryManager.shared.logSession(
+                mode: mode.rawValue,
+                phase: sessionPhase.title,
+                durationMinutes: totalSessionDuration / 60.0,
+                isCompleted: true
+            )
         }
         sessionStartTime = nil
 

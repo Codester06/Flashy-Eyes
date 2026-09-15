@@ -201,12 +201,17 @@ public struct CategoryDonutChart: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Category Time Distribution")
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Category Time Distribution")
+                        .font(.system(size: 14, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Text("Daily allocation across application states")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.secondary)
+                }
                 Spacer()
                 CardInspectorButton(
                     title: "Time Allocation",
@@ -223,11 +228,32 @@ public struct CategoryDonutChart: View {
                 )
             }
 
+            // Continuous Liquid Spectrum Segmented Bar
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    if slices.isEmpty {
+                        RoundedRectangle(cornerRadius: 3.5)
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(height: 6)
+                    } else {
+                        ForEach(slices) { slice in
+                            let ratio = slice.percentage / 100.0
+                            let segWidth = max(4, geo.size.width * CGFloat(ratio) - 2)
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(slice.category.gradient)
+                                .frame(width: segWidth, height: 6)
+                                .shadow(color: slice.category.color.opacity(hoveredSlice == slice.category ? 0.6 : 0.25), radius: 2)
+                        }
+                    }
+                }
+            }
+            .frame(height: 6)
+
             HStack(spacing: 16) {
                 // Circular Ring Stack
                 ZStack {
                     Circle()
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 14)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 12)
 
                     // Rings for each category
                     ForEach(Array(slices.enumerated()), id: \.element.id) { index, slice in
@@ -236,43 +262,44 @@ public struct CategoryDonutChart: View {
                             .trim(from: trimStart(index: index), to: trimEnd(index: index))
                             .stroke(
                                 slice.category.color,
-                                style: StrokeStyle(lineWidth: isHovered ? 16 : 14, lineCap: .butt)
+                                style: StrokeStyle(lineWidth: isHovered ? 14 : 12, lineCap: .butt)
                             )
                             .rotationEffect(.degrees(-90))
                             .animation(.easeOut(duration: 0.15), value: hoveredSlice)
                     }
 
                     // Center Content
-                    VStack(spacing: 2) {
+                    VStack(spacing: 1) {
                         if let hovered = hoveredSlice, let sl = slices.first(where: { $0.category == hovered }) {
                             Text(sl.category.displayName)
-                                .font(.system(size: 11, weight: .semibold))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(sl.category.color)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             Text("\(Int(sl.percentage))%")
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: 16, weight: .heavy, design: .monospaced))
                                 .monospacedDigit()
                         } else {
                             Text(String(format: "%.1fh", totalMinutes / 60.0))
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: 16, weight: .heavy, design: .monospaced))
                                 .monospacedDigit()
                             Text("TOTAL")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
                                 .foregroundColor(.secondary)
                         }
                     }
                 }
-                .frame(width: 106, height: 106)
-                .padding(4)
+                .frame(width: 96, height: 96)
+                .padding(2)
 
                 // Legends
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(slices) { slice in
+                        let isHovered = hoveredSlice == slice.category
                         HStack(spacing: 6) {
-                            Circle().fill(slice.category.color).frame(width: 8, height: 8)
+                            Circle().fill(slice.category.color).frame(width: 7, height: 7)
                             Text(slice.category.displayName)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 11.5, weight: .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             Spacer(minLength: 4)
@@ -281,15 +308,15 @@ public struct CategoryDonutChart: View {
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                             Text("(\(Int(slice.percentage))%)")
-                                .font(.system(size: 10))
-                                .foregroundColor(.secondary)
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(slice.category.color)
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
                         .background(
                             RoundedRectangle(cornerRadius: 6)
-                                .fill(hoveredSlice == slice.category ? Color.primary.opacity(0.08) : Color.clear)
+                                .fill(isHovered ? Color.primary.opacity(0.08) : Color.primary.opacity(0.025))
                         )
                         .onHover { hover in
                             let target: AppCategory? = hover ? slice.category : nil
@@ -297,17 +324,25 @@ public struct CategoryDonutChart: View {
                                 hoveredSlice = target
                             }
                         }
+                        .onTapGesture {
+                            DevLogger.logClick(
+                                button: slice.category.displayName,
+                                component: "CategoryDonutChartLegend",
+                                detail: "\(Int(slice.minutes))m (\(Int(slice.percentage))%)"
+                            )
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity)
             }
             Spacer(minLength: 0)
         }
-        .frame(height: 188)
-        .padding(16)
+        .frame(height: 196)
+        .padding(14)
         .macCard(cornerRadius: 16, tint: AppCategory.productive.color)
         .contentShape(RoundedRectangle(cornerRadius: 16))
         .onTapGesture {
+            DevLogger.logClick(button: "Time Allocation Card", component: "CategoryDonutChart", detail: "Toggled card inspector popover")
             isShowingPopover.toggle()
         }
     }
@@ -701,7 +736,7 @@ public struct ExecutiveMetricCard: View {
                     Image(systemName: ic).font(.system(size: 11)).foregroundColor(.secondary)
                 }
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
 
@@ -709,7 +744,7 @@ public struct ExecutiveMetricCard: View {
 
                 if let b = badgeText {
                     Text(b)
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 9, weight: .bold, design: .rounded))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Capsule().fill((badgeColor ?? .secondary).opacity(0.18)))
@@ -722,7 +757,8 @@ public struct ExecutiveMetricCard: View {
 
             // Prominent Vertical Metric Number
             Text(value)
-                .font(.system(size: 26, weight: .bold, design: .rounded))
+                .font(.system(size: 26, weight: .heavy, design: .rounded))
+                .tracking(-0.5)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -732,7 +768,7 @@ public struct ExecutiveMetricCard: View {
 
             // Vertical Context Subtitle
             Text(subtitle)
-                .font(.system(size: 11))
+                .font(.system(size: 11, weight: .medium, design: .rounded))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
         }
@@ -1302,5 +1338,330 @@ public struct SessionLongevityChart: View {
         .onTapGesture {
             isShowingPopover.toggle()
         }
+    }
+}
+
+// MARK: - 11. Interactive Past Week vs Current Week Growth Comparison Chart
+public struct WeeklyGrowthComparisonChart: View {
+    public var comparison: WeeklyGrowthComparison
+    public var isCompact: Bool = false
+
+    public enum DisplayMode: String, CaseIterable, Identifiable {
+        case cumulative = "Cumulative"
+        case daily = "Daily"
+        public var id: String { rawValue }
+    }
+
+    @State private var displayMode: DisplayMode = .cumulative
+    @State private var hoveredDayLabel: String? = nil
+    @State private var isShowingPopover: Bool = false
+
+    public init(comparison: WeeklyGrowthComparison, isCompact: Bool = false) {
+        self.comparison = comparison
+        self.isCompact = isCompact
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Header Row
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text("Weekly Growth Comparison")
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+
+                        // Growth Badge
+                        let isPositive = comparison.isGrowthPositive
+                        HStack(spacing: 3) {
+                            Image(systemName: isPositive ? "arrow.up.right" : "arrow.down.right")
+                                .font(.system(size: 8.5, weight: .black))
+                            Text("\(String(format: "%+.1f%%", comparison.growthPercentage))")
+                                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                        }
+                        .foregroundColor(isPositive ? Color.macSuccess : Color.macDestructive)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule().fill((isPositive ? Color.macSuccess : Color.macDestructive).opacity(0.12))
+                        )
+                    }
+
+                    Text("Past 7 days vs. current 7 days productivity curve")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                // Display Mode Switcher
+                HStack(spacing: 3) {
+                    ForEach(DisplayMode.allCases) { mode in
+                        Button {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                displayMode = mode
+                            }
+                        } label: {
+                            Text(mode.rawValue)
+                                .font(.system(size: 10, weight: displayMode == mode ? .bold : .medium))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule().fill(displayMode == mode ? Color.primary.opacity(0.12) : Color.clear)
+                                )
+                                .foregroundColor(displayMode == mode ? .primary : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(2)
+                .background(Capsule().fill(Color.primary.opacity(0.04)))
+
+                if !isCompact {
+                    CardInspectorButton(
+                        title: "Weekly Growth Analysis",
+                        subtitle: "Past week vs. current week delta",
+                        icon: "chart.line.uptrend.xyaxis",
+                        accentColor: comparison.isGrowthPositive ? Color.macSuccess : Color.macDestructive,
+                        primaryValue: "\(String(format: "%+.1f%%", comparison.growthPercentage))",
+                        primaryLabel: "GROWTH",
+                        metrics: [
+                            InspectorMetricItem(label: "Current Week", value: String(format: "%.1fh", comparison.currentWeekTotalMinutes / 60), sublabel: "7-day total focus"),
+                            InspectorMetricItem(label: "Prior Week", value: String(format: "%.1fh", comparison.pastWeekTotalMinutes / 60), sublabel: "Preceding 7 days"),
+                            InspectorMetricItem(label: "Net Delta", value: String(format: "%+.1fh", comparison.netGrowthMinutes / 60), sublabel: "Hours difference"),
+                            InspectorMetricItem(label: "Best Surge Day", value: comparison.bestGrowthDay, sublabel: "Highest improvement")
+                        ],
+                        insightAdvice: comparison.isGrowthPositive
+                            ? "Outstanding momentum! Your deep work hours exceeded the previous week by \(String(format: "%.1fh", comparison.netGrowthMinutes / 60))."
+                            : "Slight dip compared to last week. Maintain 25-minute focused sprints to recover your baseline velocity.",
+                        isPresented: $isShowingPopover
+                    )
+                }
+            }
+
+            // High-Tech Telemetry Row
+            let hoveredPoint = hoveredDayLabel != nil ? comparison.dayPoints.first(where: { $0.dayLabel == hoveredDayLabel }) : nil
+
+            HStack(spacing: 12) {
+                if let pt = hoveredPoint {
+                    let curHrs = pt.currentMinutes / 60.0
+                    let pastHrs = pt.pastMinutes / 60.0
+                    let deltaHrs = pt.growthMinutes / 60.0
+
+                    HStack(spacing: 8) {
+                        Text(pt.dayLabel.uppercased())
+                            .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                            .foregroundColor(.primary)
+
+                        HStack(spacing: 3) {
+                            Circle().fill(Color.macSuccess).frame(width: 5, height: 5)
+                            Text(String(format: "%.1fh", curHrs))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundColor(Color.macSuccess)
+                        }
+
+                        Text("vs")
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+
+                        HStack(spacing: 3) {
+                            Circle().fill(Color.secondary.opacity(0.6)).frame(width: 5, height: 5)
+                            Text(String(format: "%.1fh", pastHrs))
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .foregroundColor(.secondary)
+                        }
+
+                        Text("(\(String(format: "%+.1fh", deltaHrs)))")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundColor(deltaHrs >= 0 ? Color.macSuccess : Color.macDestructive)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                } else {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 4) {
+                            Text("CURRENT:")
+                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(.secondary)
+                            Text(String(format: "%.1fh", comparison.currentWeekTotalMinutes / 60))
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(Color.macSuccess)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.macSuccess.opacity(0.12)))
+
+                        HStack(spacing: 4) {
+                            Text("PRIOR:")
+                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(.secondary)
+                            Text(String(format: "%.1fh", comparison.pastWeekTotalMinutes / 60))
+                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.primary.opacity(0.05)))
+
+                        if comparison.bestGrowthDay != "None" {
+                            HStack(spacing: 4) {
+                                Image(systemName: "sparkles")
+                                    .font(.system(size: 8))
+                                    .foregroundColor(Color.macWarning)
+                                Text("PEAK: \(comparison.bestGrowthDay)")
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.primary)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Color.macWarning.opacity(0.12)))
+                        }
+                    }
+                }
+
+                Spacer()
+
+                // Chart Legend
+                HStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.macSuccess).frame(width: 6, height: 6)
+                        Text("Current Week").font(.system(size: 9.5, weight: .medium)).foregroundColor(.secondary)
+                    }
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.secondary.opacity(0.6)).frame(width: 6, height: 6)
+                        Text("Prior Week").font(.system(size: 9.5, weight: .medium)).foregroundColor(.secondary)
+                    }
+                }
+            }
+
+            // The Chart
+            Chart {
+                ForEach(comparison.dayPoints) { pt in
+                    if displayMode == .cumulative {
+                        // Current Week Cumulative Flow Area & Line
+                        AreaMark(
+                            x: .value("Day", pt.dayLabel),
+                            y: .value("Hours", pt.cumulativeCurrentMinutes / 60.0)
+                        )
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [Color.macSuccess.opacity(0.24), Color.macSuccess.opacity(0.02)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .interpolationMethod(.catmullRom)
+
+                        LineMark(
+                            x: .value("Day", pt.dayLabel),
+                            y: .value("Hours", pt.cumulativeCurrentMinutes / 60.0),
+                            series: .value("Week", "Current")
+                        )
+                        .foregroundStyle(Color.macSuccess)
+                        .lineStyle(StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                        .interpolationMethod(.catmullRom)
+
+                        // Prior Week Cumulative Reference Line (Dashed)
+                        LineMark(
+                            x: .value("Day", pt.dayLabel),
+                            y: .value("Hours", pt.cumulativePastMinutes / 60.0),
+                            series: .value("Week", "Prior")
+                        )
+                        .foregroundStyle(Color.secondary.opacity(0.65))
+                        .lineStyle(StrokeStyle(lineWidth: 1.8, dash: [4, 4]))
+                        .interpolationMethod(.catmullRom)
+
+                        // Data points for Current
+                        PointMark(
+                            x: .value("Day", pt.dayLabel),
+                            y: .value("Hours", pt.cumulativeCurrentMinutes / 60.0)
+                        )
+                        .foregroundStyle(Color.macSuccess)
+                        .symbolSize(hoveredDayLabel == pt.dayLabel ? 42 : 18)
+
+                        if hoveredDayLabel == pt.dayLabel {
+                            RuleMark(x: .value("Day", pt.dayLabel))
+                                .foregroundStyle(Color.primary.opacity(0.2))
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        }
+                    } else {
+                        // Daily Comparison: Side-by-side or paired comparison
+                        BarMark(
+                            x: .value("Day", pt.dayLabel),
+                            y: .value("Hours", pt.currentMinutes / 60.0)
+                        )
+                        .foregroundStyle(Color.macSuccess.gradient)
+                        .cornerRadius(3)
+                        .position(by: .value("Week", "Current"))
+
+                        BarMark(
+                            x: .value("Day", pt.dayLabel),
+                            y: .value("Hours", pt.pastMinutes / 60.0)
+                        )
+                        .foregroundStyle(Color.secondary.opacity(0.38).gradient)
+                        .cornerRadius(3)
+                        .position(by: .value("Week", "Prior"))
+
+                        if hoveredDayLabel == pt.dayLabel {
+                            RuleMark(x: .value("Day", pt.dayLabel))
+                                .foregroundStyle(Color.primary.opacity(0.18))
+                                .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading) { val in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+                        .foregroundStyle(Color.primary.opacity(0.08))
+                    AxisValueLabel {
+                        if let v = val.as(Double.self) {
+                            Text("\(Int(v))h")
+                                .font(.system(size: 9, design: .monospaced))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .chartXAxis {
+                AxisMarks { val in
+                    AxisValueLabel {
+                        if let str = val.as(String.self) {
+                            Text(str)
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .chartOverlay { proxy in
+                GeometryReader { geo in
+                    Rectangle()
+                        .fill(Color.clear)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    let origin = geo[proxy.plotAreaFrame].origin
+                                    let location = CGPoint(
+                                        x: value.location.x - origin.x,
+                                        y: value.location.y - origin.y
+                                    )
+                                    if let day: String = proxy.value(atX: location.x) {
+                                        hoveredDayLabel = day
+                                    }
+                                }
+                                .onEnded { _ in
+                                    hoveredDayLabel = nil
+                                }
+                        )
+                }
+            }
+            .frame(height: isCompact ? 130 : 180)
+        }
+        .padding(14)
+        .glassCard(material: .ultraThinMaterial, cornerRadius: 14)
     }
 }

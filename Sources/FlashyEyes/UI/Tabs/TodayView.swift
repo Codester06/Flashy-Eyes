@@ -271,46 +271,85 @@ public struct TodayView: View {
         .glassCard(material: .ultraThinMaterial, cornerRadius: 14)
     }
 
-    // MARK: - Category Bar Chart Card
+    // MARK: - Category Spectrum Chart Card
     private var categoryChartCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Chart(summaries) { item in
-                BarMark(
-                    x: .value("Minutes", isChartLoaded ? item.minutes : 0),
-                    y: .value("Category", item.category.displayName)
-                )
-                .foregroundStyle(item.category.color.gradient)
-                .cornerRadius(4)
-                .opacity(selectedCategoryFilter == nil || selectedCategoryFilter == item.category ? 1.0 : 0.3)
+        let totalMins = summaries.reduce(0.0) { $0 + $1.minutes }
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("DISTRIBUTION SPECTRUM")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text(String(format: "%.1fh Total", totalMins / 60.0))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundColor(.secondary)
             }
-            .chartXAxis {
-                AxisMarks(position: .bottom) { value in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 2]))
-                        .foregroundStyle(Color.white.opacity(0.08))
-                    AxisValueLabel {
-                        if let intVal = value.as(Double.self) {
-                            Text("\(Int(intVal))m")
-                                .font(.system(size: 9))
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+
+            // Continuous Liquid Spectrum Segmented Bar
+            GeometryReader { geo in
+                HStack(spacing: 2.5) {
+                    if summaries.isEmpty {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(height: 8)
+                    } else {
+                        ForEach(summaries) { item in
+                            let ratio = totalMins > 0 ? (item.minutes / totalMins) : 0
+                            let segWidth = max(4, geo.size.width * CGFloat(ratio) - 2.5)
+                            let isFiltered = selectedCategoryFilter == nil || selectedCategoryFilter == item.category
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(item.category.gradient)
+                                .frame(width: isChartLoaded ? segWidth : 0, height: 8)
+                                .opacity(isFiltered ? 1.0 : 0.25)
+                                .shadow(color: item.category.color.opacity(isFiltered ? 0.4 : 0.0), radius: 3)
                         }
                     }
                 }
             }
-            .chartYAxis {
-                AxisMarks(position: .leading) { value in
-                    AxisValueLabel {
-                        if let str = value.as(String.self) {
-                            Text(str)
-                                .font(.system(size: 9, weight: .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
+            .frame(height: 8)
+
+            // Category Mini Indicators
+            HStack(spacing: 8) {
+                ForEach(summaries) { item in
+                    let isSelected = selectedCategoryFilter == item.category
+                    Button(action: {
+                        DevLogger.logClick(
+                            button: item.category.displayName,
+                            component: "TodayViewCategorySpectrum",
+                            detail: "Selected category \(item.category.displayName)"
+                        )
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
+                            if selectedCategoryFilter == item.category {
+                                selectedCategoryFilter = nil
+                            } else {
+                                selectedCategoryFilter = item.category
+                            }
                         }
+                    }) {
+                        HStack(spacing: 5) {
+                            Circle().fill(item.category.color).frame(width: 6, height: 6)
+                            Text(item.category.displayName)
+                                .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            Text("\(Int(item.percentage))%")
+                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(item.category.color)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(isSelected ? item.category.color.opacity(0.18) : Color.primary.opacity(0.04))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6)
+                                .strokeBorder(isSelected ? item.category.color.opacity(0.5) : Color.clear, lineWidth: 0.8)
+                        )
+                        .foregroundColor(isSelected ? .primary : .secondary)
                     }
+                    .buttonStyle(.plain)
                 }
+                Spacer(minLength: 0)
             }
-            .frame(height: 100)
         }
         .padding(14)
         .glassCard(material: .ultraThinMaterial, cornerRadius: 14)
@@ -331,6 +370,11 @@ public struct TodayView: View {
                     }
                 }
                 .onTapGesture {
+                    DevLogger.logClick(
+                        button: summary.category.displayName,
+                        component: "TodayViewCategoryRow",
+                        detail: "Toggled category row \(summary.category.displayName)"
+                    )
                     withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
                         if selectedCategoryFilter == summary.category {
                             selectedCategoryFilter = nil

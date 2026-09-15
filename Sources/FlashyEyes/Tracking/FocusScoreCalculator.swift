@@ -174,6 +174,73 @@ public struct FocusScoreCalculator {
         return ((thisWeekProd - lastWeekProd) / lastWeekProd) * 100.0
     }
 
+    /// Computes day-by-day and cumulative growth comparison between the current 7 days and the preceding 7 days
+    public static func computeWeeklyGrowthComparison(logger: CSVLogger = .shared) -> WeeklyGrowthComparison {
+        let calendar = Calendar.current
+        let today = Date()
+        let dayFormatter = DateFormatter()
+        dayFormatter.dateFormat = "EEE"
+
+        var dayPoints: [WeeklyGrowthDayPoint] = []
+        var runningCurrent: Double = 0
+        var runningPast: Double = 0
+        var bestDayName = "None"
+        var bestDelta: Double = -Double.greatestFiniteMagnitude
+
+        for i in 0..<7 {
+            let curOffset = 6 - i
+            let pastOffset = 13 - i
+
+            guard let curDate = calendar.date(byAdding: .day, value: -curOffset, to: today),
+                  let pastDate = calendar.date(byAdding: .day, value: -pastOffset, to: today) else {
+                continue
+            }
+
+            let curEvents = logger.readEvents(for: curDate)
+            let pastEvents = logger.readEvents(for: pastDate)
+
+            let curProdMins = curEvents.filter { $0.category == .productive }.reduce(0.0) { $0 + $1.durationSeconds } / 60.0
+            let pastProdMins = pastEvents.filter { $0.category == .productive }.reduce(0.0) { $0 + $1.durationSeconds } / 60.0
+
+            runningCurrent += curProdMins
+            runningPast += pastProdMins
+            let delta = curProdMins - pastProdMins
+
+            let dayLabel = dayFormatter.string(from: curDate)
+
+            if delta > bestDelta {
+                bestDelta = delta
+                bestDayName = dayLabel
+            }
+
+            dayPoints.append(WeeklyGrowthDayPoint(
+                dayLabel: dayLabel,
+                currentMinutes: curProdMins,
+                pastMinutes: pastProdMins,
+                cumulativeCurrentMinutes: runningCurrent,
+                cumulativePastMinutes: runningPast,
+                growthMinutes: delta
+            ))
+        }
+
+        let growthPct: Double
+        if runningPast <= 0 {
+            growthPct = runningCurrent > 0 ? 100.0 : 0.0
+        } else {
+            growthPct = ((runningCurrent - runningPast) / runningPast) * 100.0
+        }
+
+        return WeeklyGrowthComparison(
+            currentWeekTotalMinutes: runningCurrent,
+            pastWeekTotalMinutes: runningPast,
+            growthPercentage: growthPct,
+            isGrowthPositive: runningCurrent >= runningPast,
+            dayPoints: dayPoints,
+            bestGrowthDay: bestDayName,
+            netGrowthMinutes: runningCurrent - runningPast
+        )
+    }
+
     /// Generates 7x24 heatmap grid with optional category filter ("All", "Productive", "Distracting")
     public static func computeHeatmap(days: Int = 7, categoryFilter: String = "All", logger: CSVLogger = .shared) -> [HeatmapCell] {
         let calendar = Calendar.current
@@ -543,14 +610,27 @@ public struct FocusScoreCalculator {
 
     // MARK: - Advanced Multi-Parameter Computations
 
-    /// Computes today's chronological session blocks for the Flow Timeline Tape
+    /// Computes today's chronological session blocks for the Flow Timeline Tape (newest first)
     public static func computeTodayFlowBlocks(events: [ActivityEvent]) -> [FlowSessionBlock] {
-        let sorted = events.sorted { $0.timestamp < $1.timestamp }
+        let sorted = events.sorted { $0.timestamp > $1.timestamp }
         var blocks: [FlowSessionBlock] = []
+
+        // Prepend currently active app session if tracking
+        let tracker = ActivityTracker.shared
+        if tracker.isTracking && tracker.currentSegmentElapsed >= 3 {
+            let activeBlock = FlowSessionBlock(
+                id: "current_active_segment",
+                appName: tracker.currentApp,
+                category: tracker.currentCategory,
+                startTime: Date().addingTimeInterval(-tracker.currentSegmentElapsed),
+                durationMinutes: max(0.1, tracker.currentSegmentElapsed / 60.0)
+            )
+            blocks.append(activeBlock)
+        }
 
         for ev in sorted {
             let mins = ev.durationSeconds / 60.0
-            if mins < 0.2 { continue } // Skip negligible blips under 12s
+            if mins < 0.1 { continue }
             let block = FlowSessionBlock(
                 id: "\(ev.id.uuidString)",
                 appName: ev.appName,
@@ -561,8 +641,7 @@ public struct FocusScoreCalculator {
             blocks.append(block)
         }
 
-        // Limit to most recent 40 blocks to keep UI snappy
-        return Array(blocks.suffix(40))
+        return Array(blocks.prefix(30))
     }
 
     /// Computes 7-Day Target Achievement Rings (Mon through Sun)

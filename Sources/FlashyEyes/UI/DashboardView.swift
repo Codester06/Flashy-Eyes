@@ -8,7 +8,6 @@ extension Notification.Name {
 public enum DashboardSection: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case focus = "Focus Mode"
-    case dsa = "DSA Tracker"
     case intelligence = "Weekly Intelligence"
     case heatmap = "Heatmap & Insights"
     case settings = "Settings & Rules"
@@ -17,30 +16,61 @@ public enum DashboardSection: String, CaseIterable, Identifiable {
 
     public var icon: String {
         switch self {
-        case .overview: return "gauge.medium"
-        case .focus: return "target"
-        case .dsa: return "chevron.left.forwardslash.chevron.right"
-        case .intelligence: return "chart.xyaxis.line"
+        case .overview: return "chart.bar.xaxis"
+        case .focus: return "timer"
+        case .intelligence: return "brain.head.profile"
         case .heatmap: return "square.grid.3x3.fill"
-        case .settings: return "gearshape.fill"
+        case .settings: return "gearshape.2.fill"
+        }
+    }
+
+    public var pageTitle: String {
+        switch self {
+        case .overview: return "Productivity Overview"
+        case .focus: return "Focus & Flow Mode"
+        case .intelligence: return "Weekly Intelligence"
+        case .heatmap: return "Heatmap & Insights"
+        case .settings: return "Settings & Rules"
+        }
+    }
+
+    public var pageSubtitle: String {
+        switch self {
+        case .overview: return "Real-time telemetry, focus velocity & daily metric breakdown"
+        case .focus: return "Deep work timer, cadence presets & interval tracking"
+        case .intelligence: return "Cognitive analytics, multi-day growth & distraction diagnostics"
+        case .heatmap: return "High-resolution activity map & peak performance quadrant"
+        case .settings: return "Category classification, theme presets & system preferences"
         }
     }
 
     public var accentColor: Color {
-        Color.primary
+        switch self {
+        case .overview: return Color.macAccent
+        case .focus: return Color.macSuccess
+        case .intelligence: return Color.macCatDesign
+        case .heatmap: return Color.macCatPersonal
+        case .settings: return Color.secondary
+        }
     }
 }
 
 
 public struct DashboardView: View {
     @ObservedObject var configManager = ConfigManager.shared
-    @ObservedObject var dsaManager = DSAManager.shared
+    @ObservedObject var activityTracker = ActivityTracker.shared
+    @ObservedObject var focusManager = FocusSessionManager.shared
+    @ObservedObject var sync = AdaptiveSyncEngine.shared
 
     @State private var selectedSection: DashboardSection? = .overview
     @State private var selectedTimeframe: Int = 7 // days
     @Namespace private var sidebarNamespace
     @State private var hoveredSection: DashboardSection? = nil
     @State private var sidebarGlowAnimate: Bool = false
+    @State private var dockSelectedGlow: Bool = false
+    @State private var isMiddleFeedVisible: Bool = true
+    @State private var middleFeedFilter: String = "All"
+    @State private var newTaskTitle: String = ""
 
     // Data models
     @State private var todaySummaries: [CategorySummary] = []
@@ -58,6 +88,7 @@ public struct DashboardView: View {
     @State private var dayOfWeekAverages: [DayOfWeekAverage] = []
     @State private var cognitiveSwitchTrend: [CognitiveSwitchTrend] = []
     @State private var productivityRatioTimeline: [ProductivityRatioPoint] = []
+    @State private var weeklyGrowth = WeeklyGrowthComparison()
 
     @State private var heatmapCells: [HeatmapCell] = []
     @State private var trendPoints: [TrendPoint] = []
@@ -118,18 +149,27 @@ public struct DashboardView: View {
 
     public var body: some View {
         NavigationSplitView {
-            // Native macOS Sidebar
+            // Pane 1: Apple Dock Navigation (Icons Only)
             sidebarContent
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 280)
+                .navigationSplitViewColumnWidth(min: 66, ideal: 68, max: 72)
+        } content: {
+            // Pane 2: Middle Stream & Active Task Feed (Collapsible with Slider)
+            if isMiddleFeedVisible {
+                middleFeedContent
+                    .navigationSplitViewColumnWidth(min: 280, ideal: 310, max: 360)
+            } else {
+                collapsedFeedBar
+                    .navigationSplitViewColumnWidth(min: 38, ideal: 38, max: 38)
+            }
         } detail: {
-            // Main Detail View with Unified Toolbar and Ambient Dynamic Glow
+            // Pane 3: Right Deep Interactive Data Canvas
             ZStack {
                 AmbientBackgroundView()
                 detailContent
 
                 if let inspectorMetric = activeInspectorMetric {
                     CardInspectorModalView(data: inspectorMetric, onDismiss: {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                        withAnimation(sync.snappySpring) {
                             activeInspectorMetric = nil
                         }
                     })
@@ -141,7 +181,7 @@ public struct DashboardView: View {
         .accentColor(configManager.config.themePreset.accentColor)
         .preferredColorScheme(configManager.config.appearanceMode.colorScheme)
         .background(
-            VisualEffectView(material: .underWindowBackground, blendingMode: .behindWindow)
+            VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
                 .ignoresSafeArea()
         )
         .toolbar {
@@ -149,6 +189,9 @@ public struct DashboardView: View {
         }
         .onAppear {
             refreshData()
+            withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
+                dockSelectedGlow = true
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .navigateToDashboardSection)) { notification in
             if let targetSection = notification.object as? DashboardSection {
@@ -157,119 +200,474 @@ public struct DashboardView: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .dailyMetricsDidReset)) { _ in
+            refreshData()
+        }
     }
 
-    // MARK: - Interactive Sidebar with Animated Ambient Background
+    // MARK: - Apple Dock Navigation (Icons Only, Pure macOS Dock Aesthetics)
     private var sidebarContent: some View {
         VStack(spacing: 0) {
-            // App Brand Header
-            HStack(spacing: 10) {
-                if let iconPath = Bundle.main.path(forResource: "AppIcon", ofType: "png") ?? Bundle.main.path(forResource: "dart", ofType: "png"),
-                   let img = NSImage(contentsOfFile: iconPath) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 26, height: 26)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                } else {
-                    Image(systemName: configManager.config.menuBarIcon.systemName)
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundColor(AppCategory.productive.color)
-                }
+            // App Emblem Tile at Top (Authentic App Icon)
+            AppIconImage(size: 38)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+                .help("Flashy Eyes • Productivity Tracker")
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Flashy Eyes")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                    Text("Productivity Tracker")
-                        .font(.system(size: 10))
+            Capsule()
+                .fill(Color.primary.opacity(0.10))
+                .frame(width: 24, height: 1.5)
+                .padding(.bottom, 10)
+
+            // Apple Dock Icon Shelf
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 9) {
+                    ForEach(DashboardSection.allCases) { section in
+                        let isSelected = selectedSection == section
+                        let isHovered = hoveredSection == section
+
+                        Button(action: {
+                            DevLogger.logClick(
+                                button: section.rawValue,
+                                component: "AppleDockNavigation",
+                                detail: "Switched to \(section.rawValue)"
+                            )
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
+                                selectedSection = section
+                            }
+                        }) {
+                            ZStack(alignment: .topTrailing) {
+                                ZStack {
+                                    // Matched Geometry Gliding Selection Indicator
+                                    if isSelected {
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .fill(section.accentColor.opacity(dockSelectedGlow ? 0.22 : 0.16))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                                    .strokeBorder(
+                                                        section.accentColor.opacity(dockSelectedGlow ? 0.85 : 0.55),
+                                                        lineWidth: dockSelectedGlow ? 1.5 : 1.2
+                                                    )
+                                            )
+                                            .shadow(
+                                                color: section.accentColor.opacity(dockSelectedGlow ? 0.45 : 0.25),
+                                                radius: dockSelectedGlow ? 8 : 4,
+                                                y: 2
+                                            )
+                                            .matchedGeometryEffect(id: "activeDockIndicator", in: sidebarNamespace)
+                                    } else if isHovered {
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .fill(Color.primary.opacity(0.08))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.8)
+                                            )
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                            .fill(Color.primary.opacity(0.03))
+                                    }
+
+                                    Image(systemName: section.icon)
+                                        .font(.system(size: isSelected ? 19 : 17, weight: isSelected ? .bold : .medium, design: .rounded))
+                                        .foregroundColor(isSelected ? section.accentColor : (isHovered ? .primary : .secondary))
+                                        .scaleEffect(isSelected ? (dockSelectedGlow ? 1.05 : 0.98) : 1.0)
+                                }
+                                .frame(width: 44, height: 44)
+
+                                // Dynamic Micro Badge Dot
+                                dockMicroBadge(for: section)
+                                    .offset(x: 3, y: -3)
+                            }
+                            .scaleEffect(isHovered ? 1.14 : (isSelected ? 1.04 : 1.0))
+                            .animation(.spring(response: 0.28, dampingFraction: 0.70), value: isHovered)
+                            .animation(.spring(response: 0.32, dampingFraction: 0.74), value: isSelected)
+                        }
+                        .buttonStyle(.plain)
+                        .help(section.rawValue)
+                        .onHover { hov in
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                hoveredSection = hov ? section : nil
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(width: 68)
+        .background(
+            VisualEffectView(material: .sidebar, blendingMode: .behindWindow)
+                .ignoresSafeArea()
+        )
+    }
+
+    @ViewBuilder
+    private func dockMicroBadge(for section: DashboardSection) -> some View {
+        switch section {
+        case .focus:
+            let pomodoro = PomodoroTimer.shared
+            if pomodoro.isRunning {
+                Circle()
+                    .fill(Color.macSuccess)
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1.2))
+                    .shadow(color: Color.macSuccess.opacity(0.8), radius: 3)
+            }
+        case .overview:
+            if todayFocusScore >= 80 {
+                Circle()
+                    .fill(Color.macSuccess)
+                    .frame(width: 7, height: 7)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1))
+            }
+        case .intelligence:
+            if currentStreak > 0 {
+                Circle()
+                    .fill(Color.orange)
+                    .frame(width: 7, height: 7)
+                    .overlay(Circle().strokeBorder(Color.white, lineWidth: 1))
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    // MARK: - Middle Feed / Task Stream Column (Liquid Glass Stream)
+    // MARK: - Middle Feed / Live Stream Column (Liquid Glass Stream)
+    private var middleFeedContent: some View {
+        VStack(spacing: 0) {
+            // Header: Stream title & Open/Hide Slider
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Live Sprint Feed")
+                        .font(.system(size: 14, weight: .bold))
+                    Text("Real-time telemetry & flow activity")
+                        .font(.system(size: 10.5))
                         .foregroundColor(.secondary)
                 }
+
                 Spacer()
+
+                // Hide/Open Slider Control
+                Button(action: {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
+                        isMiddleFeedVisible.toggle()
+                    }
+                    DevLogger.logClick(
+                        button: "Toggle Feed",
+                        component: "LiveSprintFeedHeader",
+                        detail: "Toggled feed visibility to \(isMiddleFeedVisible)"
+                    )
+                }) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sidebar.left")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("Hide")
+                            .font(.system(size: 10, weight: .medium))
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .help("Hide Live Sprint Feed")
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
             .padding(.top, 16)
             .padding(.bottom, 12)
 
             Divider().opacity(0.12)
 
-            // Interactive Navigation Stack
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 5) {
-                    ForEach(DashboardSection.allCases) { section in
-                        let isSelected = selectedSection == section
-                        let isHovered = hoveredSection == section
-                        Button(action: {
-                            withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) {
-                                selectedSection = section
-                            }
-                        }) {
-                            HStack(spacing: 10) {
-                                // Left accent bar indicator
-                                ZStack {
-                                    if isSelected {
-                                        Capsule()
-                                            .fill(section.accentColor)
-                                            .frame(width: 3.5, height: 16)
-                                            .matchedGeometryEffect(id: "sidebarActiveBar", in: sidebarNamespace)
-                                    } else {
-                                        Capsule()
-                                            .fill(Color.clear)
-                                            .frame(width: 3.5, height: 16)
-                                    }
+                VStack(spacing: 12) {
+                    // 1. Live Active Activity Glass Card
+                    liveActivityGlassCard
+
+                    // 2. Flow Sessions Section (Dynamic & always fresh)
+                    todayFlowSessionsSection
+
+                    // 3. Live Category Breakdown Card
+                    categoryDistributionGlassCard
+                }
+                .padding(12)
+            }
+        }
+        .background(
+            VisualEffectView(material: .contentBackground, blendingMode: .behindWindow)
+                .ignoresSafeArea()
+        )
+    }
+
+    private var liveActivityGlassCard: some View {
+        let appTotalSecs = activityTracker.appSessionSeconds[activityTracker.currentApp] ?? activityTracker.currentSegmentElapsed
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(activityTracker.isIdle ? Color.secondary : activityTracker.currentCategory.color)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: activityTracker.isIdle ? Color.clear : activityTracker.currentCategory.color.opacity(0.8), radius: 3)
+                    Text(activityTracker.isIdle ? "IDLE" : "LIVE TELEMETRY")
+                        .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                        .foregroundColor(activityTracker.isIdle ? .secondary : activityTracker.currentCategory.color)
+                }
+                Spacer()
+                Text(formatElapsed(activityTracker.currentSegmentElapsed))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundColor(.primary)
+            }
+
+            HStack(spacing: 9) {
+                Image(systemName: "macwindow")
+                    .font(.system(size: 15))
+                    .foregroundColor(activityTracker.currentCategory.color)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(activityTracker.currentCategory.color.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 6) {
+                        Text(activityTracker.currentApp)
+                            .font(.system(size: 13, weight: .bold))
+                            .lineLimit(1)
+
+                        Text(activityTracker.currentCategory.displayName)
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(activityTracker.currentCategory.color.opacity(0.14)))
+                            .foregroundColor(activityTracker.currentCategory.color)
+                    }
+
+                    if !activityTracker.currentWindowTitle.isEmpty {
+                        Text(activityTracker.currentWindowTitle)
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+            }
+
+            // Real-time Today App Session Duration
+            HStack {
+                Text("Today's App Total:")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text(formatElapsed(appTotalSecs))
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.primary)
+            }
+            .padding(.top, 2)
+        }
+        .padding(11)
+        .liquidGlassCard(cornerRadius: 12, accentColor: activityTracker.currentCategory.color)
+    }
+
+    private var todayFlowSessionsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("TODAY'S FLOW BLOCKS")
+                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text("\(flowBlocks.count) sessions")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+
+            if flowBlocks.isEmpty {
+                Text("No app activity recorded yet today.")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.secondary)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(flowBlocks.prefix(10)) { block in
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(block.category.color)
+                                .frame(width: 6, height: 6)
+                                .shadow(color: block.category.color.opacity(0.6), radius: 2)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 5) {
+                                    Text(block.appName)
+                                        .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                                        .lineLimit(1)
+
+                                    Text(block.category.displayName)
+                                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                                        .padding(.horizontal, 4.5)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(block.category.color.opacity(0.12)))
+                                        .foregroundColor(block.category.color)
                                 }
 
-                                Image(systemName: section.icon)
-                                    .font(.system(size: 13, weight: isSelected ? .bold : .semibold))
-                                    .foregroundColor(isSelected ? section.accentColor : section.accentColor.opacity(0.85))
-                                    .frame(width: 20)
-
-                                Text(section.rawValue)
-                                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                                    .foregroundColor(isSelected ? .primary : (isHovered ? .primary : .secondary))
-
-                                Spacer()
-
-                                // Section-specific dynamic badge
-                                sidebarBadge(for: section)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 8)
-                            .background(
-                                ZStack {
-                                    if isSelected {
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(Color.primary.opacity(0.08))
-                                            .matchedGeometryEffect(id: "sidebarActivePill", in: sidebarNamespace)
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
-                                            )
-                                    } else if isHovered {
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(Color.primary.opacity(0.04))
-                                    }
+                                HStack(spacing: 4) {
+                                    Image(systemName: "clock")
+                                        .font(.system(size: 8))
+                                        .foregroundColor(.secondary)
+                                    Text(block.timeRangeString)
+                                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                                        .monospacedDigit()
+                                        .foregroundColor(.secondary)
                                 }
-                            )
-                            .contentShape(Rectangle())
+                            }
+
+                            Spacer()
+
+                            Text(block.formattedDuration)
+                                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundColor(block.category.color)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(block.category.color.opacity(0.08)))
                         }
-                        .buttonStyle(.plain)
-                        .onHover { hov in
-                            hoveredSection = hov ? section : nil
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.035)))
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .liquidGlassCard(cornerRadius: 12)
+    }
+
+    // MARK: - Collapsed Feed Bar (When Live Sprint Feed is collapsed)
+    private var collapsedFeedBar: some View {
+        VStack(spacing: 14) {
+            Button(action: {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
+                    isMiddleFeedVisible = true
+                }
+                DevLogger.logClick(
+                    button: "Open Feed",
+                    component: "CollapsedFeedBar",
+                    detail: "Expanded Live Sprint Feed from collapsed bar"
+                )
+            }) {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(Color.primary.opacity(0.08)))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 16)
+            .help("Open Live Sprint Feed")
+
+            Text("LIVE FEED")
+                .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
+                .foregroundColor(.secondary)
+                .rotationEffect(.degrees(-90))
+                .fixedSize()
+                .frame(maxHeight: .infinity)
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(VisualEffectView(material: .sidebar, blendingMode: .behindWindow))
+    }
+
+    private var categoryDistributionGlassCard: some View {
+        let totalDuration = todaySummaries.reduce(0.0) { $0 + $1.durationSeconds }
+        let totalHours = totalDuration / 3600.0
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("TIME SPECTRUM TODAY")
+                    .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text(String(format: "%.1fh logged", totalHours))
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.secondary)
+            }
+
+            // Continuous Liquid Spectrum Segmented Bar
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    if todaySummaries.isEmpty {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Color.primary.opacity(0.08))
+                            .frame(height: 7)
+                    } else {
+                        ForEach(todaySummaries) { summary in
+                            let ratio = summary.percentage / 100.0
+                            let segWidth = max(4, geo.size.width * CGFloat(ratio) - 2)
+                            RoundedRectangle(cornerRadius: 3.5)
+                                .fill(summary.category.gradient)
+                                .frame(width: segWidth, height: 7)
+                                .shadow(color: summary.category.color.opacity(0.35), radius: 2)
                         }
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.top, 8)
             }
+            .frame(height: 7)
 
-            Divider().opacity(0.12)
-
-            // Live Pill in Sidebar footer
-            SidebarLiveStatusPill()
+            // Category Chips Grid
+            VStack(spacing: 4) {
+                ForEach(todaySummaries) { summary in
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(summary.category.color)
+                            .frame(width: 6, height: 6)
+                        Text(summary.category.rawValue)
+                            .font(.system(size: 11, weight: .medium))
+                            .lineLimit(1)
+                        Spacer()
+                        Text(summary.formattedDuration)
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundColor(.primary)
+                        Text("(\(Int(summary.percentage))%)")
+                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                            .foregroundColor(summary.category.color)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.03)))
+                    .onTapGesture {
+                        DevLogger.logClick(
+                            button: summary.category.rawValue,
+                            component: "CategoryDistributionGlassCard",
+                            detail: "\(summary.formattedDuration) logged (\(Int(summary.percentage))%)"
+                        )
+                    }
+                }
+            }
         }
-        .background(
-            Color(nsColor: .windowBackgroundColor).opacity(0.5)
-        )
+        .padding(11)
+        .liquidGlassCard(cornerRadius: 12)
+    }
+
+    private func addCurrentTask() {
+        let trimmed = newTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        withAnimation(sync.snappySpring) {
+            focusManager.addTask(title: trimmed)
+            newTaskTitle = ""
+        }
+    }
+
+    private func formatElapsed(_ secs: TimeInterval) -> String {
+        let total = Int(secs)
+        let hrs = total / 3600
+        let mins = (total % 3600) / 60
+        let s = total % 60
+        if hrs > 0 {
+            return String(format: "%02d:%02d:%02d", hrs, mins, s)
+        } else {
+            return String(format: "%02d:%02d", mins, s)
+        }
     }
 
     @ViewBuilder
@@ -304,16 +702,6 @@ public struct DashboardView: View {
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.primary.opacity(0.06)))
             }
-        case .dsa:
-            HStack(spacing: 3) {
-                Text("\(dsaManager.todaySolvedCount)/\(dsaManager.dailyGoal)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(.primary)
-            }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(Color.primary.opacity(0.06)))
         case .intelligence:
             HStack(spacing: 3) {
                 Image(systemName: "flame.fill")
@@ -350,17 +738,19 @@ public struct DashboardView: View {
             let availableWidth = geo.size.width
             let isCompact = availableWidth < 840
             let isExtraWide = availableWidth >= 1220
+            let currentSec = selectedSection ?? .overview
 
             ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 20) {
+                    // Universal High-Fidelity Page Heading
+                    pageHeaderView(for: currentSec)
+
                     Group {
-                        switch selectedSection ?? .overview {
+                        switch currentSec {
                         case .overview:
                             overviewSection(isCompact: isCompact, isExtraWide: isExtraWide)
                         case .focus:
                             FocusModeView(isCompact: isCompact)
-                        case .dsa:
-                            DSATrackerView(isCompact: isCompact, isExtraWide: isExtraWide)
                         case .intelligence:
                             intelligenceSection(isCompact: isCompact)
                         case .heatmap:
@@ -369,23 +759,77 @@ public struct DashboardView: View {
                             DesktopSettingsView(configManager: configManager, isCompact: isCompact)
                         }
                     }
-                    .id(selectedSection?.rawValue ?? "overview")
+                    .id(currentSec.rawValue)
                     .transition(
                         .asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.985)),
-                            removal: .opacity.combined(with: .scale(scale: 1.01))
+                            insertion: .opacity.combined(with: .offset(y: 10)),
+                            removal: .opacity.combined(with: .offset(y: -6))
                         )
                     )
                 }
                 .padding(24)
                 .frame(minWidth: availableWidth, alignment: .topLeading)
             }
+            .clipped()
             .scrollContentBackground(.hidden)
-            .animation(.spring(response: 0.36, dampingFraction: 0.82), value: selectedSection)
-            .animation(.spring(response: 0.38, dampingFraction: 0.82), value: isCompact)
-            .animation(.spring(response: 0.38, dampingFraction: 0.82), value: isExtraWide)
+            .animation(.spring(response: 0.28, dampingFraction: 0.85), value: selectedSection)
         }
         .navigationTitle(selectedSection?.rawValue ?? "Dashboard")
+    }
+
+    private func pageHeaderView(for section: DashboardSection) -> some View {
+        HStack(alignment: .center, spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(section.accentColor.opacity(0.14))
+                    .frame(width: 44, height: 44)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(section.accentColor.opacity(0.35), lineWidth: 1)
+                    )
+
+                Image(systemName: section.icon)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundColor(section.accentColor)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(section.pageTitle)
+                    .font(.system(size: 22, weight: .heavy, design: .rounded))
+                    .tracking(-0.35)
+                    .foregroundColor(.primary)
+
+                Text(section.pageSubtitle)
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .foregroundColor(.secondary)
+            }
+
+            Spacer()
+
+            if section == .overview {
+                Button(action: {
+                    DevLogger.logClick(button: "Launch Focus", component: "OverviewHeader", detail: "Switched to Focus Mode")
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
+                        selectedSection = .focus
+                    }
+                }) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "timer")
+                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                        Text("Focus Mode")
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                    }
+                    .foregroundColor(Color.macSuccess)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.macSuccess.opacity(0.12)))
+                    .overlay(Capsule().strokeBorder(Color.macSuccess.opacity(0.32), lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+                .help("Enter Focus & Flow Mode")
+            }
+        }
+        .padding(.bottom, 6)
     }
 
 
@@ -534,35 +978,22 @@ public struct DashboardView: View {
                 }
             }
 
-            // Row 4: Focus Mode Quick Launch + Time-of-Day Quadrant Breakdown
+            // Row 4: Time-of-Day Quadrants & Top Applications Summary
             if isCompact {
                 VStack(spacing: 14) {
-                    OverviewFocusQuickLaunchCard(onLaunchFocusMode: {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            selectedSection = .focus
-                        }
-                    })
-                    .frame(maxWidth: .infinity)
-
                     TimeOfDayQuadrantView(quadrants: timeOfDayQuadrants)
+                        .frame(maxWidth: .infinity)
+                    topAppsSummaryCard
                         .frame(maxWidth: .infinity)
                 }
             } else {
                 HStack(alignment: .top, spacing: 14) {
-                    OverviewFocusQuickLaunchCard(onLaunchFocusMode: {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            selectedSection = .focus
-                        }
-                    })
-                    .frame(maxWidth: .infinity)
-
                     TimeOfDayQuadrantView(quadrants: timeOfDayQuadrants)
+                        .frame(maxWidth: .infinity)
+                    topAppsSummaryCard
                         .frame(maxWidth: .infinity)
                 }
             }
-
-            // Top Applications Summary Table
-            topAppsSummaryCard
         }
     }
 
@@ -800,6 +1231,9 @@ public struct DashboardView: View {
 
             // Apple-Style 7-Day Target Achievement Rings (Mon-Sun)
             DailyTargetRingsView(rings: dailyTargetRings)
+
+            // Past Week vs Current Week Growth Comparison Graph
+            WeeklyGrowthComparisonChart(comparison: weeklyGrowth, isCompact: isCompact)
 
             // Flow vs Fragmentation Correlation Matrix
             FlowVsFragmentationScatterView(points: scatterPoints)
@@ -1367,6 +1801,21 @@ public struct DashboardView: View {
     // MARK: - Toolbar Items (Native macOS Toolbar)
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            HStack(spacing: 8) {
+                AppIconImage(size: 22)
+                VStack(alignment: .leading, spacing: 0.5) {
+                    Text("Flashy Eyes")
+                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        .foregroundColor(.primary)
+                    Text("Productivity Tracker")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(.leading, 2)
+        }
+
         ToolbarItem(placement: .principal) {
             Picker("Timeframe", selection: $selectedTimeframe) {
                 Text("Today").tag(1)
@@ -1500,6 +1949,7 @@ public struct DashboardView: View {
         productivityRatioTimeline = FocusScoreCalculator.computeProductivityRatioTimeline(days: selectedTimeframe)
         dailyTargetRings = FocusScoreCalculator.computeDailyTargetRings()
         weeklyConsistency = FocusScoreCalculator.computeWeeklyConsistency()
+        weeklyGrowth = FocusScoreCalculator.computeWeeklyGrowthComparison()
 
         let calendar = Calendar.current
         let today = Date()
@@ -1861,196 +2311,91 @@ public struct DashboardView: View {
 
 private struct SidebarLiveStatusPill: View {
     @ObservedObject var tracker = ActivityTracker.shared
+    @ObservedObject var sync = AdaptiveSyncEngine.shared
 
     var body: some View {
-        HStack(spacing: 8) {
-            PulsingStatusDot(
-                isActive: tracker.isTracking && !tracker.isIdle,
-                categoryColor: tracker.currentCategory.color
-            )
-            VStack(alignment: .leading, spacing: 1) {
-                Text(tracker.isIdle ? "System Idle" : tracker.currentApp)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                Text(tracker.currentCategory.displayName)
-                    .font(.system(size: 9))
-                    .foregroundColor(tracker.currentCategory.color)
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                PulsingStatusDot(
+                    isActive: tracker.isTracking && !tracker.isIdle,
+                    categoryColor: tracker.currentCategory.color
+                )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tracker.isIdle ? "System Idle" : tracker.currentApp)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                    Text(tracker.currentCategory.displayName)
+                        .font(.system(size: 9))
+                        .foregroundColor(tracker.currentCategory.color)
+                }
+                Spacer()
             }
-            Spacer()
+
+            Divider().opacity(0.10)
+
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(sync.isProMotion ? Color.macSuccess : Color.secondary)
+                    .frame(width: 5, height: 5)
+                Text(sync.isProMotion ? "Adaptive Sync: 120Hz ProMotion" : "Adaptive Sync: 60Hz")
+                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                    .foregroundColor(.secondary)
+                Spacer()
+            }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(.thinMaterial))
-        .padding(12)
+        .liquidGlassCard(cornerRadius: 10, elevation: 0.5)
+        .padding(10)
     }
 }
 
-private struct OverviewFocusQuickLaunchCard: View {
-    @ObservedObject var pomodoro = PomodoroTimer.shared
-    @ObservedObject var focusManager = FocusSessionManager.shared
-    var onLaunchFocusMode: () -> Void
+public struct AppIconImage: View {
+    let size: CGFloat
 
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header Row: Title, Status Badge & Quick Tools
-            HStack(spacing: 6) {
-                Label("Focus Mode", systemImage: "target")
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-
-                if pomodoro.isRunning {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.primary)
-                            .frame(width: 5, height: 5)
-                        Text(pomodoro.mode == .pomodoro ? pomodoro.sessionPhase.title.uppercased() : "ACTIVE")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(.primary)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
-                } else if pomodoro.isPaused {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(Color.secondary)
-                            .frame(width: 5, height: 5)
-                        Text("PAUSED")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.primary.opacity(0.06)))
-                } else {
-                    Text("\(focusManager.activeStreakDays)d streak")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
-                }
-
-                Spacer()
-
-                // Floating HUD shortcut button
-                Button(action: { FloatingTimerWindowController.shared.toggle() }) {
-                    Image(systemName: "pip.enter")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .padding(5)
-                        .background(Circle().fill(Color.primary.opacity(0.06)))
-                }
-                .buttonStyle(.plain)
-                .help("Toggle Always-On-Top Floating Timer Window")
-            }
-
-            Spacer(minLength: 0)
-
-            // Center Content
-            HStack(spacing: 14) {
-                // Mini Linear Horizon Energy Meter (Non-Watch Design)
-                VStack(spacing: 6) {
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.08))
-                            .frame(width: 48, height: 6)
-                        Capsule()
-                            .fill(LinearGradient(colors: [Color.macSuccess, Color.macAccent], startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(4, 48 * CGFloat(pomodoro.progress)), height: 6)
-                    }
-
-                    HStack(spacing: 3) {
-                        ForEach(0..<4, id: \.self) { idx in
-                            RoundedRectangle(cornerRadius: 1)
-                                .fill(idx < (pomodoro.completedCycles % 4) ? Color.macSuccess : Color.primary.opacity(0.12))
-                                .frame(width: 9, height: 3)
-                        }
-                    }
-                }
-                .padding(.vertical, 4)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(pomodoro.formattedTime)
-                        .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundColor(.primary)
-
-                    if !focusManager.sessionGoal.isEmpty {
-                        Text(focusManager.sessionGoal)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    } else {
-                        Text(pomodoro.mode == .pomodoro ? pomodoro.sessionPhase.title : pomodoro.mode.rawValue)
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                    }
-
-                    HStack(spacing: 8) {
-                        Text("\(focusManager.todayFocusMinutes)m today")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(.secondary)
-                        Text("•")
-                            .font(.system(size: 8))
-                            .foregroundColor(.secondary.opacity(0.5))
-                        Text("\(focusManager.tasks.filter { !$0.isCompleted }.count) tasks left")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                Spacer()
-
-                // Direct Play/Pause Button on the card
-                Button(action: {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
-                        pomodoro.toggle()
-                    }
-                }) {
-                    Image(systemName: pomodoro.isRunning ? "pause.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(pomodoro.isRunning ? .primary : (colorScheme == .dark ? .black : .white))
-                        .frame(width: 38, height: 38)
-                        .background(
-                            Circle().fill(
-                                pomodoro.isRunning
-                                    ? Color.primary.opacity(0.12)
-                                    : (colorScheme == .dark ? Color.white : Color.black)
-                            )
-                        )
-                        .overlay(
-                            Circle().strokeBorder(pomodoro.isRunning ? Color.primary.opacity(0.24) : Color.white.opacity(0.2), lineWidth: 0.5)
-                        )
-                }
-                .buttonStyle(.plain)
-                .help(pomodoro.isRunning ? "Pause Session" : "Start Session")
-            }
-
-            Spacer(minLength: 0)
-
-            // Deep-link Action Button
-            Button(action: onLaunchFocusMode) {
-                HStack(spacing: 6) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(pomodoro.isRunning ? "Open Focus Mode" : "Launch Focus Space")
-                        .font(.system(size: 12, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                }
-                .foregroundColor(colorScheme == .dark ? .black : .white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule().fill(Color.primary)
-                )
-            }
-            .buttonStyle(.plain)
+    private var loadedImage: NSImage? {
+        if let img = NSImage(named: "AppIcon") {
+            return img
         }
-        .frame(height: 188)
-        .padding(14)
-        .macCard(cornerRadius: 18)
+        if let path = Bundle.main.path(forResource: "AppIcon", ofType: "png"),
+           let img = NSImage(contentsOfFile: path) {
+            return img
+        }
+        if let path = Bundle.main.path(forResource: "AppIcon", ofType: "icns"),
+           let img = NSImage(contentsOfFile: path) {
+            return img
+        }
+        let devPath = "Resources/AppIcon.png"
+        if FileManager.default.fileExists(atPath: devPath),
+           let img = NSImage(contentsOfFile: devPath) {
+            return img
+        }
+        return NSApp.applicationIconImage
+    }
+
+    public var body: some View {
+        if let nsImage = loadedImage {
+            Image(nsImage: nsImage)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+                .shadow(color: Color.black.opacity(0.18), radius: 3, y: 1.5)
+        } else {
+            ZStack {
+                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.macAccent, Color.blue],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                Image(systemName: "gauge.with.needle")
+                    .font(.system(size: size * 0.5, weight: .bold))
+                    .foregroundColor(.white)
+            }
+            .frame(width: size, height: size)
+        }
     }
 }
 

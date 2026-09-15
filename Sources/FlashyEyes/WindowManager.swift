@@ -5,6 +5,7 @@ public class WindowManager: NSObject, NSWindowDelegate {
     public static let shared = WindowManager()
 
     private var dashboardWindow: NSWindow?
+    private var timerHistoryWindow: NSWindow?
 
     public func showDashboard(section: DashboardSection = .overview) {
         // Promote to regular application while window is visible so it has a standard macOS menu & Dock presence
@@ -19,7 +20,7 @@ public class WindowManager: NSObject, NSWindowDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1040, height: 720),
+            contentRect: NSRect(x: 0, y: 0, width: 1260, height: 800),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -29,7 +30,11 @@ public class WindowManager: NSObject, NSWindowDelegate {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.toolbarStyle = .unifiedCompact
-        window.minSize = NSSize(width: 800, height: 580)
+        window.minSize = NSSize(width: 1260, height: 800)
+        window.setContentSize(NSSize(width: 1260, height: 800))
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
         window.collectionBehavior = [.fullScreenPrimary, .fullScreenAllowsTiling]
         window.isReleasedWhenClosed = false
         window.center()
@@ -39,6 +44,36 @@ public class WindowManager: NSObject, NSWindowDelegate {
         window.contentViewController = hostingController
 
         self.dashboardWindow = window
+        window.makeKeyAndOrderFront(nil)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    public func showTimerHistory() {
+        if let window = timerHistoryWindow {
+            window.makeKeyAndOrderFront(nil)
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 720, height: 640),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Timer Progress & History"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.minSize = NSSize(width: 660, height: 560)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.isReleasedWhenClosed = false
+        window.center()
+
+        let hostingController = NSHostingController(rootView: TimerHistoryView())
+        window.contentViewController = hostingController
+        self.timerHistoryWindow = window
         window.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
@@ -114,17 +149,11 @@ public class WindowManager: NSObject, NSWindowDelegate {
         timerItem.target = self
         toolsMenu.addItem(timerItem)
 
-        toolsMenu.addItem(NSMenuItem.separator())
-
-        let dsaItem = NSMenuItem(title: "DSA Tracker", action: #selector(openDSAAction), keyEquivalent: "1")
-        dsaItem.target = self
-        toolsMenu.addItem(dsaItem)
-
-        let overviewItem = NSMenuItem(title: "Productivity Overview", action: #selector(openOverviewAction), keyEquivalent: "2")
+        let overviewItem = NSMenuItem(title: "Productivity Overview", action: #selector(openOverviewAction), keyEquivalent: "1")
         overviewItem.target = self
         toolsMenu.addItem(overviewItem)
 
-        let focusItem = NSMenuItem(title: "Focus Mode", action: #selector(openFocusAction), keyEquivalent: "3")
+        let focusItem = NSMenuItem(title: "Focus Mode", action: #selector(openFocusAction), keyEquivalent: "2")
         focusItem.target = self
         toolsMenu.addItem(focusItem)
 
@@ -149,10 +178,6 @@ public class WindowManager: NSObject, NSWindowDelegate {
 
     @objc private func toggleTimerAction() {
         PomodoroTimer.shared.toggle()
-    }
-
-    @objc private func openDSAAction() {
-        showDashboard(section: .dsa)
     }
 
     @objc private func openOverviewAction() {

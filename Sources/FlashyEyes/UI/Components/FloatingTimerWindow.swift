@@ -53,8 +53,8 @@ public class FloatingTimerWindowController: ObservableObject {
 
     private func createPanel() {
         let p = NSPanel(
-            contentRect: NSRect(x: 100, y: 100, width: 148, height: 48),
-            styleMask: [.nonactivatingPanel, .fullSizeContentView],
+            contentRect: NSRect(x: 100, y: 100, width: 120, height: 38),
+            styleMask: [.nonactivatingPanel, .fullSizeContentView, .resizable],
             backing: .buffered,
             defer: false
         )
@@ -66,14 +66,14 @@ public class FloatingTimerWindowController: ObservableObject {
         p.backgroundColor = .clear
         p.isOpaque = false
         p.hasShadow = true
-        p.minSize = NSSize(width: 140, height: 44)
-        p.maxSize = NSSize(width: 280, height: 160)
+        p.minSize = NSSize(width: 100, height: 34)
+        p.maxSize = NSSize(width: 320, height: 120)
 
         // Position in top-right corner of main screen with margin
         if let screen = NSScreen.main {
             let visibleFrame = screen.visibleFrame
-            let x = visibleFrame.maxX - 240
-            let y = visibleFrame.maxY - 80
+            let x = visibleFrame.maxX - 160
+            let y = visibleFrame.maxY - 60
             p.setFrameOrigin(NSPoint(x: x, y: y))
         }
 
@@ -83,12 +83,13 @@ public class FloatingTimerWindowController: ObservableObject {
     }
 }
 
-// MARK: - Futuristic Cyber-Capsule HUD (Cool, Ultra-Compact & Tactical)
+// MARK: - Minimalist Resizable Floating Timer HUD
 public struct FloatingTimerHUDView: View {
     @ObservedObject public var pomodoro = PomodoroTimer.shared
     public var controller: FloatingTimerWindowController
 
     @State private var isHovered: Bool = false
+    @State private var pulseAnimation: Bool = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var fluidColor: Color {
@@ -106,249 +107,78 @@ public struct FloatingTimerHUDView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if pomodoro.isRunning {
-                // MARK: - Running State: Stealth Cyber Pulse Capsule
-                VStack(spacing: 5) {
-                    HStack(spacing: 8) {
-                        // Kinetic Audio/Cadence Triple-Equalizer Pins
-                        HStack(spacing: 2) {
-                            ForEach(0..<3, id: \.self) { barIdx in
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(fluidColor)
-                                    .frame(width: 2.5, height: barIdx == 1 ? 14 : 9)
-                                    .shadow(color: fluidColor.opacity(0.8), radius: 3)
-                            }
-                        }
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let fontSize = max(13, min(24, h * 0.44))
 
-                        // Monolithic Digits
-                        HStack(spacing: 2) {
-                            Text("[")
-                                .font(.system(size: 13, weight: .ultraLight, design: .monospaced))
-                                .foregroundColor(Color.primary.opacity(0.30))
-
-                            Text(pomodoro.formattedTime)
-                                .font(.system(size: 16.5, weight: .heavy, design: .monospaced))
-                                .monospacedDigit()
-                                .foregroundColor(.primary)
-
-                            Text("]")
-                                .font(.system(size: 13, weight: .ultraLight, design: .monospaced))
-                                .foregroundColor(Color.primary.opacity(0.30))
-                        }
-
-                        Spacer(minLength: 4)
-
-                        // Percentage Badge or Flow Tag
-                        if pomodoro.mode.isCountDownType {
-                            Text("\(Int(pomodoro.progress * 100))%")
-                                .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                                .foregroundColor(fluidColor)
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 2.5)
-                                .background(
-                                    Capsule()
-                                        .fill(fluidColor.opacity(0.18))
-                                        .overlay(Capsule().strokeBorder(fluidColor.opacity(0.40), lineWidth: 0.5))
-                                )
-                        } else {
-                            Text("FLOW")
-                                .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
-                                .foregroundColor(fluidColor)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(fluidColor.opacity(0.14)))
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 6)
-
-                    // Kinetic Micro-Wave Conduit (Focus Horizon Wave)
-                    HStack(spacing: 2) {
-                        let totalSegments = 22
-                        let activeCount = Int(round(pomodoro.progress * Double(totalSegments)))
-                        ForEach(0..<totalSegments, id: \.self) { idx in
-                            let isActive = idx < activeCount
-                            let isCursor = idx == activeCount - 1 && pomodoro.isRunning
-
-                            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                .fill(
-                                    isActive
-                                        ? LinearGradient(colors: [fluidColor, fluidColor.opacity(0.65)], startPoint: .top, endPoint: .bottom)
-                                        : LinearGradient(colors: [Color.primary.opacity(0.12), Color.primary.opacity(0.04)], startPoint: .top, endPoint: .bottom)
-                                )
-                                .frame(maxWidth: .infinity)
-                                .frame(height: isCursor ? 7 : (isActive ? 4 : 2.5))
-                                .shadow(color: isCursor ? fluidColor.opacity(0.85) : Color.clear, radius: 2)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
-                }
-            } else {
-                // MARK: - Paused State: Cyberdeck Command Pod
-                VStack(spacing: 8) {
-                    // Top Telemetry Bar
-                    HStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(Color.macWarning)
-                                .frame(width: 5, height: 5)
-                                .shadow(color: Color.macWarning.opacity(0.8), radius: 3)
-                            Text("HOLD")
-                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        // Monospaced Digits
-                        HStack(spacing: 3) {
-                            Text("[")
-                                .font(.system(size: 12, weight: .ultraLight, design: .monospaced))
-                                .foregroundColor(Color.primary.opacity(0.28))
-                            Text(pomodoro.formattedTime)
-                                .font(.system(size: 16, weight: .heavy, design: .monospaced))
-                                .monospacedDigit()
-                                .foregroundColor(.primary)
-                            Text("]")
-                                .font(.system(size: 12, weight: .ultraLight, design: .monospaced))
-                                .foregroundColor(Color.primary.opacity(0.28))
-                        }
-
-                        Spacer()
-
-                        // Tactile Resume Pill
-                        Button(action: {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.65)) {
-                                pomodoro.toggle()
-                            }
-                        }) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 8, weight: .bold))
-                                Text("RESUME")
-                                    .font(.system(size: 8.5, weight: .heavy, design: .monospaced))
-                            }
-                            .foregroundColor(colorScheme == .dark ? .black : .white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(
-                                Capsule()
-                                    .fill(fluidColor)
-                                    .shadow(color: fluidColor.opacity(0.4), radius: 4)
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        // Close button
-                        Button(action: { controller.hide() }) {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 7.5, weight: .bold))
-                                .foregroundColor(.secondary)
-                                .frame(width: 18, height: 18)
-                                .background(Circle().fill(Color.primary.opacity(0.06)))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    // Hairline laser divider
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.08))
-                        .frame(height: 0.5)
-
-                    // Bottom: Backlit Synthesizer Cadence Chiclets
-                    HStack(spacing: 2.5) {
-                        ForEach([1, 2, 3, 5, 15, 25, 45, 60], id: \.self) { m in
-                            let isSel = pomodoro.selectedMinutes == m
-                            let label = m == 60 ? "1h" : "\(m)m"
-                            Button(action: {
-                                withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
-                                    pomodoro.setDuration(minutes: m)
-                                }
-                            }) {
-                                Text(label)
-                                    .font(.system(size: 8, weight: isSel ? .bold : .medium, design: .monospaced))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 3.5)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                            .fill(isSel ? fluidColor.opacity(0.24) : Color.primary.opacity(0.04))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                            .strokeBorder(isSel ? fluidColor.opacity(0.60) : Color.primary.opacity(0.08), lineWidth: 0.5)
-                                    )
-                                    .foregroundColor(isSel ? fluidColor : .secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        // Stepper -5
-                        Button(action: {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
-                                pomodoro.setDuration(minutes: max(1, pomodoro.selectedMinutes - 5))
-                            }
-                        }) {
-                            Text("-5")
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 3.5)
-                                .background(RoundedRectangle(cornerRadius: 3.5).fill(Color.primary.opacity(0.05)))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-
-                        // Stepper +5
-                        Button(action: {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) {
-                                pomodoro.setDuration(minutes: min(120, pomodoro.selectedMinutes + 5))
-                            }
-                        }) {
-                            Text("+5")
-                                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 3.5)
-                                .background(RoundedRectangle(cornerRadius: 3.5).fill(Color.primary.opacity(0.05)))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(10)
-            }
-        }
-        .frame(
-            minWidth: pomodoro.isRunning ? 198 : 260,
-            maxWidth: pomodoro.isRunning ? 212 : 276,
-            minHeight: pomodoro.isRunning ? 46 : 88,
-            maxHeight: pomodoro.isRunning ? 52 : 98
-        )
-        .background(
             ZStack {
-                VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .fill(Color.primary.opacity(0.03))
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [fluidColor.opacity(0.40), Color.white.opacity(0.18)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 0.6
-                    )
-            }
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .shadow(color: Color.black.opacity(0.38), radius: 10, x: 0, y: 4)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if pomodoro.isRunning {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
-                    pomodoro.toggle()
+                if pomodoro.isRunning {
+                    // Running State: ONLY the aesthetic monospaced timer digits with subtle pulsing ambient
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(fluidColor)
+                            .frame(width: max(4, fontSize * 0.32), height: max(4, fontSize * 0.32))
+                            .scaleEffect(pulseAnimation ? 1.25 : 0.85)
+                            .opacity(pulseAnimation ? 1.0 : 0.6)
+
+                        Text(pomodoro.formattedTime)
+                            .font(.system(size: fontSize, weight: .bold, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundColor(.primary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        DevLogger.logClick(button: "Pause", component: "FloatingTimerHUD", detail: "Timer paused at \(pomodoro.formattedTime)")
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                            pomodoro.toggle()
+                        }
+                    }
+                } else {
+                    // Paused State: ONLY the aesthetic Resume button
+                    Button(action: {
+                        DevLogger.logClick(button: "Resume", component: "FloatingTimerHUD", detail: "Timer resumed at \(pomodoro.formattedTime)")
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) {
+                            pomodoro.toggle()
+                        }
+                    }) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: max(8, fontSize * 0.48), weight: .bold))
+                            Text("Resume")
+                                .font(.system(size: max(11, fontSize * 0.78), weight: .bold, design: .rounded))
+                        }
+                        .foregroundColor(fluidColor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .frame(width: w, height: h)
+            .background(
+                ZStack {
+                    VisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                    RoundedRectangle(cornerRadius: h * 0.48, style: .continuous)
+                        .fill(isHovered ? Color.primary.opacity(0.06) : Color.primary.opacity(0.03))
+
+                    // Fluid Progress Halo Border
+                    RoundedRectangle(cornerRadius: h * 0.48, style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    fluidColor.opacity(pulseAnimation ? 0.65 : 0.35),
+                                    Color.white.opacity(0.18)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: pomodoro.isRunning ? 1.2 : 0.8
+                        )
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: h * 0.48, style: .continuous))
+            .shadow(color: pomodoro.isRunning ? fluidColor.opacity(0.25) : Color.black.opacity(0.2), radius: 8, x: 0, y: 3)
         }
         .onHover { hov in
             withAnimation(.easeInOut(duration: 0.15)) {
@@ -356,19 +186,8 @@ public struct FloatingTimerHUDView: View {
             }
         }
         .onAppear {
-            if pomodoro.isRunning {
-                controller.resizePanel(to: NSSize(width: 204, height: 48), animated: false)
-            } else {
-                controller.resizePanel(to: NSSize(width: 268, height: 92), animated: false)
-            }
-        }
-        .onChange(of: pomodoro.isRunning) { running in
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.76)) {
-                if running {
-                    controller.resizePanel(to: NSSize(width: 204, height: 48))
-                } else {
-                    controller.resizePanel(to: NSSize(width: 268, height: 92))
-                }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                pulseAnimation = true
             }
         }
     }
