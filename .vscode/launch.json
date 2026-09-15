@@ -1,0 +1,24 @@
+{
+  "configurations": [
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:productiveTracker}",
+      "name": "Debug FlashyEyes",
+      "target": "FlashyEyes",
+      "configuration": "debug",
+      "preLaunchTask": "swift: Build Debug FlashyEyes"
+    },
+    {
+      "type": "swift",
+      "request": "launch",
+      "args": [],
+      "cwd": "${workspaceFolder:productiveTracker}",
+      "name": "Release FlashyEyes",
+      "target": "FlashyEyes",
+      "configuration": "release",
+      "preLaunchTask": "swift: Build Release FlashyEyes"
+    }
+  ]
+}
